@@ -1,0 +1,87 @@
+/* A strip-chart recorder: ruled paper, ink, one red pen. Nothing here may animate or pulse. */
+:root {
+  --paper: #EEF2E6; --panel: #FBFCF7;
+  --rule: #D5DFCB; --rule-major: #B4C6AB;
+  --ink: #17231C; --ink-2: #4A5A4F; --border: #6E8074; --pen: #B92D1C;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0F1A16; --panel: #14221C;
+    --rule: #1B2B24; --rule-major: #2A4237;
+    --ink: #E3EBDD; --ink-2: #9DB0A3; --border: #6F8578; --pen: #FF7A59;
+  }
+}
+
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font: 16px/1.45 Bahnschrift, "DIN Alternate", "Franklin Gothic Medium", "Arial Narrow", sans-serif;
+}
+main { max-width: 1040px; margin: 0 auto; padding: 24px; }
+p { margin: 0; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+h1 { margin: 0; font-size: 20px; font-weight: 600; }
+#status { color: var(--ink-2); text-align: right; }
+
+.session { display: flex; justify-content: space-between; align-items: center; gap: 24px; margin: 8px 0 16px; }
+.clock { font-size: 20px; color: var(--ink-2); white-space: nowrap; }
+#minutes { font-size: 88px; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; }
+#play {
+  min-width: 176px; min-height: 64px; padding: 0 32px;
+  font: inherit; font-size: 20px; color: var(--paper); background: var(--ink);
+  border: 1px solid var(--ink); border-radius: 0; cursor: pointer;
+}
+#play:hover { background: var(--ink-2); border-color: var(--ink-2); }
+#play[aria-disabled="true"] { color: var(--ink-2); background: transparent; border-color: var(--border); cursor: default; }
+
+#chart { display: block; width: 100%; height: 200px; background: var(--panel); border: 1px solid var(--border); border-bottom-width: 0; }
+#chart .minor { stroke: var(--rule); }
+#chart .major { stroke: var(--rule-major); }
+#chart .end { stroke: var(--ink); }
+#chart .mark { stroke: var(--ink-2); }
+#chart .trace { fill: none; stroke: var(--pen); stroke-width: 2; stroke-linejoin: round; }
+#chart .pen { fill: var(--pen); }
+#chart text { fill: var(--ink-2); font-size: 13px; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+
+.panels { display: grid; grid-template-columns: 1.1fr 1fr 1fr; background: var(--panel); border: 1px solid var(--border); }
+fieldset { min-width: 0; margin: 0; padding: 16px; border: 0; }
+fieldset + fieldset { border-left: 1px solid var(--border); }
+legend { float: left; width: 100%; padding: 0; margin-bottom: 8px; font-size: 20px; font-weight: 600; }
+legend + * { clear: both; }
+
+input { accent-color: var(--ink); }
+.option { display: grid; grid-template-columns: 20px 1fr; gap: 12px; align-items: start; min-height: 44px; padding: 6px 0; cursor: pointer; color: var(--ink-2); }
+.option input { width: 18px; height: 18px; margin: 3px 0 0; }
+.option b { display: block; color: var(--ink); font-weight: 600; }
+
+.segments { display: flex; border: 1px solid var(--border); }
+.segments label { flex: 1 1 auto; position: relative; cursor: pointer; }
+.segments label + label { border-left: 1px solid var(--border); }
+.segments input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.segments label > span { display: grid; place-items: center; min-height: 44px; padding: 0 6px; }
+.segments input:checked + span { background: var(--ink); color: var(--paper); box-shadow: inset 0 -5px var(--pen); }
+.segments input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+.note { min-height: 44px; padding: 8px 0; color: var(--ink-2); }
+.volume { display: block; font-weight: 600; }
+#volume { display: block; width: 100%; height: 44px; margin: 0; cursor: pointer; }
+
+details { margin-top: 16px; max-width: 68ch; }
+summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+details p { margin-bottom: 12px; }
+#debug { margin-top: 16px; font: 13px/1.5 Consolas, monospace; white-space: pre-wrap; }
+
+@media (max-width: 760px) {
+  main { padding: 16px; }
+  .session { flex-direction: column; align-items: stretch; gap: 8px; }
+  #minutes { font-size: 56px; }
+  #chart { height: 140px; }
+  .panels { grid-template-columns: 1fr; }
+  fieldset + fieldset { border-left: 0; border-top: 1px solid var(--border); }
+  .note { min-height: 0; }
+}
