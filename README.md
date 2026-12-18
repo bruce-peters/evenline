@@ -11,11 +11,13 @@ Generates original instrumental focus music in the browser, with an optional 16 
 
 Each sound is one block in `js/synth.js`. `layers` holds `[level in dB, reverb send, drive]`. If Transit is harsh, lower the arpeggio's `amt: 3000`. If it is muddy, lower the pad by 2 dB. Pulse depths are in `PULSE` at the top of `js/engine.js`. Rerun the tests after changes.
 
+Transit and Tidewater are synthesised. Lamplight plays recordings of an electric piano, double bass, brushed drums and vibraphone, over a quiet synthesised pad. They are in `samples/lamplight.js` (3.7 MB, loaded only when Lamplight is chosen). Sources, licenses and the credit the piano requires are in [samples/CREDITS.md](samples/CREDITS.md). `tools/pack_samples.py` rebuilds the file from the original recordings.
+
 ## Tests
 
 ```powershell
 node --experimental-websocket tests/run.mjs   # audio measurements in headless Chrome or Edge
-node tests/long.cjs 96                        # long sessions: loudness steps, bad samples, timing
+node tests/long.cjs 96                        # long sessions: loudness steps, bad samples, timing (needs ffmpeg)
 ```
 
 You can also open `tests/tests.html` directly. `index.html?debug=1` shows queue and timing figures.

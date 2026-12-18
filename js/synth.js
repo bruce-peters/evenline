@@ -134,21 +134,41 @@ function synthFactory() {
     }
   }
 
-  // FM electric piano.
-  function ep(bus, { f, t0, dur, v, pan, gain }) {
-    const n = Math.min(bus.l.length - t0, ((dur + 0.9) * SR) | 0), dec = 1.5 * Math.sqrt(220 / f);
-    const gl = panL(pan) * gain * v, gr = panR(pan) * gain * v, i1 = f / SR, i2 = f * cents(4) / SR;
-    const per = (tau) => Math.exp(-1 / (tau * SR)), kBody = per(0.4), kTine = per(0.045), kRing = per(dec), kDamp = per(0.12);
-    const rise = 0.004 * SR, held = dur * SR;
-    let p = 0, q = 0, body = 1.25 * v, tine = 0.3 * v, ring = 1;
-    for (let i = 0; i < n; i++) {
-      p += i1; q += i2;
-      const e = i < rise ? ring * sc(i / rise) : ring;
-      const m = (0.18 + body) * Math.sin(TAU * p * 1.0007) + tine * Math.sin(TAU * 14 * p);
-      body *= kBody; tine *= kTine; ring *= i >= held ? kRing * kDamp : kRing;
-      bus.l[t0 + i] += Math.sin(TAU * p + m) * e * gl;
-      bus.r[t0 + i] += Math.sin(TAU * q + m) * e * gr;
+  // ---------- Recordings. A pack is { rate, index, mono: [samples], stereo: [left, right] } ----------
+
+  const packs = {};
+  const load = (sound, pack) => { packs[sound] = pack; };
+
+  // Picks a recording within `reach` semitones, never the one used last time if there is another.
+  function choose(items, midi, reach, r, last) {
+    let near = items.filter((x) => Math.abs(x.midi - midi) <= reach);
+    if (!near.length) {
+      const best = Math.min(...items.map((x) => Math.abs(x.midi - midi)));
+      near = items.filter((x) => Math.abs(x.midi - midi) < best + 0.5);
     }
+    return different(near, r, last);
+  }
+  function different(items, r, last) {
+    const i = Math.floor(r() * items.length);
+    return items[i] === last && items.length > 1 ? items[(i + 1) % items.length] : items[i];
+  }
+
+  // Plays a recording at any pitch (cubic interpolation), damped after `dur` seconds.
+  function play(bus, pack, item, { t0, midi, gain, pan = 0.5, dur = Infinity, damp = 0.12 }) {
+    const shift = midi === undefined ? 0 : midi - item.midi; // drums have no pitch
+    const step = pack.rate / SR * 2 ** (shift / 12);
+    const n = Math.min(bus.l.length - t0, Math.floor((item.n - 3) / step)), held = dur * SR;
+    const fade = Math.exp(-1 / (damp * SR)), wide = 'stereo' in item;
+    const src = wide ? pack.stereo : pack.mono, trim = wide ? Math.SQRT2 : 1;
+    [[bus.l, src[0], panL(pan)], [bus.r, src[src.length - 1], panR(pan)]].forEach(([out, x, side]) => {
+      let g = gain * side * trim;
+      for (let i = 0; i < n; i++) {
+        const at = i * step, j = at | 0, f = at - j, k = item.at + j;
+        const a = k > item.at ? x[k - 1] : 0, b = x[k], c = x[k + 1], d = x[k + 2];
+        out[t0 + i] += g * (b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a))));
+        if (i >= held && (g *= fade) < 1e-5) break;
+      }
+    });
   }
 
   // Noise through two narrow band-passes: a soft bowed-glass sound.
@@ -330,7 +350,7 @@ function synthFactory() {
     },
 
     lamplight: {
-      bpm: 80, pulses: 384, tail: 4, key: 53, trim: -2.4, binauralHz: 175,
+      bpm: 80, pulses: 384, tail: 4, key: 53, trim: 1.3, binauralHz: 175, recorded: true,
       reverb: { seconds: 1.3, bright: 4200, returnDb: -7 },
       chords: {
         I: [0, [4, 7, 11, 14]], ii: [2, [5, 9, 12, 16]], iii: [4, [2, 7, 11, 14]], IV: [5, [4, 7, 9, 12]],
@@ -338,8 +358,8 @@ function synthFactory() {
       },
       progressions: ['IV iii ii I', 'I vi ii V', 'ii V I vi', 'IV V iii vi'],
       layers: {
-        ep: [-5.7, 0.40, 1.4], pad: [-16.3, 0.50, 0], bass: [-6.8, 0, 1.5], drums: [-5.5, 0.14, 0],
-        hat: [-13.8, 0.12, 0], bell: [-10, 0.80, 0], bed: [-33, 0, 0],
+        ep: [-9.2, 0.40, 1.2], pad: [-21.7, 0.50, 0], bass: [-1, 0, 3.5], kick: [-5, 0.04, 2], snare: [-3.5, 0.14, 1.5],
+        hat: [-11.5, 0.12, 0], bell: [-12, 0.80, 0], bed: [-35, 0, 0],
       },
       // [start pulse, length in pulses, velocity] within a 96-pulse chord
       patterns: [
@@ -347,9 +367,14 @@ function synthFactory() {
         [[0, 40, 0.8], [44, 10, 0.45], [56, 20, 0.6], [80, 12, 0.5]],
         [[0, 18, 0.75], [20, 20, 0.5], [48, 30, 0.72], [84, 10, 0.42]],
       ],
-      compose({ chords, K, bus, rand, swell, hit, L, pattern }) {
-        const bassline = [[0, 0, 1], [20, 0, 0.5], [24, 7, 0.8], [44, 0, 0.45], [48, 0, 0.95], [72, 12, 0.6]];
-        const re = rand('ep'), rp = rand('pad'), rd = rand('drums'), rb = rand('bell');
+      compose({ chords, K, bus, rand, swell, hit, L, pattern, pack }) {
+        // [start pulse, semitones above the root, velocity, length in pulses]
+        const bassline = [[0, 0, 1, 19], [20, 0, 0.5, 4], [24, 7, 0.8, 18], [44, 0, 0.45, 4], [48, 0, 0.95, 22], [72, 12, 0.6, 20]];
+        const { ep, bass, kick, snare, hat, bell } = pack.index;
+        const re = rand('ep'), rp = rand('pad'), rd = rand('drums'), rb = rand('bell'), rs = rand('bass');
+        const last = {};
+        const late = (r, ms) => Math.floor(r() * ms * SR / 1000); // loose timing: up to a few ms behind the beat
+        const take = (name, items, r) => last[name] = different(items, r, last[name]);
         bed(bus.bed, { len: L, fade: 2, lp: 2200, r: rand('bed') });
         chords.forEach(([root, offsets], c) => {
           const t = c * 96 * PU, notes = offsets.map((x) => K + x);
@@ -358,28 +383,39 @@ function synthFactory() {
             gain: 0.2 * swell('pad', t, -4, 1, 5.1, 8.3), lo: 450, hi: 900, period: 12, phase: j * 1.1, r: rp,
           }));
           for (const [start, len, v] of pattern) {
-            notes.forEach((x, j) => ep(bus.ep, {
-              f: hz(x), t0: hit('ep', t + start * PU, j * 72), dur: len * PU / SR,
-              v: v * (0.88 + 0.2 * re()), pan: 0.5 + (j - 1.5) * 0.16, gain: 0.3,
-            }));
+            const push = late(re, 4);
+            notes.forEach((x, j) => {
+              if (v < 0.5 && j === 0) return; // light touches leave out the lowest note
+              const touch = v * (0.86 + 0.24 * re()), layer = touch < 0.5 ? 0 : touch < 0.72 ? 1 : 2;
+              const item = last[j] = choose(ep.filter((e) => e.layers.includes(layer)), x, 3.5, re, last[j]);
+              play(bus.ep, pack, item, {
+                // A few cents of slow drift, like a tape machine
+                t0: hit('ep', t + start * PU, push + j * 72), midi: x + 0.04 * Math.sin(TAU * 0.3 * (t / SR + start / 16)),
+                gain: touch, pan: 0.5 + (j - 1.5) * 0.1, dur: len * PU / SR,
+              });
+            });
           }
           const low = fold(K + root - 12, 33, 44);
-          for (const [start, up, v] of bassline) {
-            tone(bus.bass, { f: hz(fold(low + up, 33, 50)), t0: hit('bass', t + start * PU), attack: 0.012, dec: 0.36, h: 0.25, gain: 0.5 * v });
+          for (const [start, up, v, len] of bassline) {
+            const midi = fold(low + up, 33, 50), item = last.bass = choose(bass, midi, 1.4, rs, last.bass);
+            play(bus.bass, pack, item, { t0: hit('bass', t + start * PU, late(rs, 5)), midi, gain: v * (0.92 + 0.16 * rs()), dur: len * PU / SR, damp: 0.05 });
           }
           for (let bar = 0; bar < 2; bar++) {
             const tb = t + bar * 48 * PU;
             for (const p of [0, bar ? 20 : 32]) {
-              tone(bus.drums, { f: 50, f2: 92, fd: 0.03, t0: hit('drums', tb + p * PU), attack: 0.004, dec: 0.11, gain: 0.6 });
+              const item = take('kick', kick.filter((x) => x.layer === (p ? 1 : 2)), rd);
+              play(bus.kick, pack, item, { t0: hit('kick', tb + p * PU, late(rd, 2)), gain: p ? 0.8 : 1 });
             }
             for (const p of [12, 36]) {
-              noiseHit(bus.drums, { t0: hit('drums', tb + p * PU), f: 1700, q: 1.4, attack: 0.006, dec: 0.06, gain: 0.75, r: rd });
-              tone(bus.drums, { f: 188, t0: tb + p * PU, attack: 0.004, dec: 0.05, gain: 0.14 });
+              const strength = rd() < 0.5 ? 1 : 2, item = take('snare', snare.filter((x) => x.layer === strength), rd);
+              play(bus.snare, pack, item, { t0: hit('snare', tb + p * PU, 96 + late(rd, 5)), gain: 0.9 + 0.2 * rd(), pan: 0.46 });
             }
             for (let beat = 0; beat < 4; beat++) {
               for (const [p, v] of [[0, 0.6], [8, 1]]) {
-                noiseHit(bus.hat, {
-                  t0: hit('hat', tb + (beat * 12 + p) * PU), f: 5200, dec: 0.026, r: rd, pan: 0.62,
+                const strength = v < 1 ? 0 : 1 + Math.floor(rd() * 2);
+                const item = take('hat', hat.filter((x) => x.layer === strength), rd);
+                play(bus.hat, pack, item, {
+                  t0: hit('hat', tb + (beat * 12 + p) * PU, late(rd, 5)), pan: 0.62,
                   gain: v * swell('hat', tb, -6, 0, 3.7, 6.3) * (0.8 + 0.3 * rd()),
                 });
               }
@@ -389,7 +425,8 @@ function synthFactory() {
             let step = 1 + Math.floor(rb() * 2);
             for (const p of [60, 68, 84]) {
               if (rb() >= 0.75) continue;
-              tone(bus.bell, { f: hz(notes[step] + 12), t0: hit('bell', t + p * PU), attack: 0.008, dec: 0.5, h: 0.06, pan: 0.66, gain: 0.3 });
+              const midi = notes[step] + 12, item = last.bell = choose(bell, midi, 2.6, rb, last.bell);
+              play(bus.bell, pack, item, { t0: hit('bell', t + p * PU, late(rb, 5)), midi, gain: 0.8 + 0.3 * rb(), pan: 0.62 });
               step = Math.max(0, Math.min(3, step + (rb() < 0.5 ? -1 : 1)));
             }
           }
@@ -460,6 +497,7 @@ function synthFactory() {
 
   function render(sound, seed, k) {
     const S = SOUNDS[sound], L = S.pulses * PU, n = L + S.tail * SR;
+    if (S.recorded && !packs[sound]) throw new Error(`The recordings for ${sound} are not loaded.`);
     const stereo = () => ({ l: new Float32Array(n), r: new Float32Array(n) });
     const bus = {}, events = [];
     for (const name in S.layers) bus[name] = stereo();
@@ -477,7 +515,7 @@ function synthFactory() {
       K: S.key + KEYS[Math.floor(k / SECTIONS_PER_KEY) % KEYS.length],
       pattern: S.patterns[Math.floor(pick * S.patterns.length)],
       rand: (name) => rng(hash(seed, sound, k, name)),
-      bus, swell, hit, L, n,
+      bus, swell, hit, L, n, pack: packs[sound],
     });
 
     const dry = stereo(), send = stereo();
@@ -494,7 +532,7 @@ function synthFactory() {
     return { dry, wet: reverb(sound, send), n, L, events };
   }
 
-  return { SR, PU, SOUNDS, render, convolve, rng, db, sc };
+  return { SR, PU, SOUNDS, load, render, convolve, rng, db, sc };
 }
 
 if (typeof module !== 'undefined') module.exports = synthFactory;

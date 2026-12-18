@@ -24,6 +24,7 @@
     const source = `const S = (${synthFactory})();
       onmessage = (e) => {
         const [id, ...args] = e.data;
+        if (id === 'load') return S.load(...args);
         try {
           const r = S.render(...args);
           postMessage([id, r], [r.dry.l.buffer, r.dry.r.buffer, r.wet.l.buffer, r.wet.r.buffer]);
@@ -49,6 +50,35 @@
       waiting.set(id, { resolve, reject, args });
       worker.postMessage([id, ...args]);
     });
+  }
+
+  // ---------- Recordings, fetched the first time a sound needs them ----------
+
+  // A script tag rather than fetch(), which browsers block when index.html is opened from disk.
+  const base = document.currentScript.src;
+  const packs = {};
+  function loadRecordings(sound) {
+    if (!SOUNDS[sound].recorded) return null;
+    return packs[sound] = packs[sound] || fetchPack(sound).catch((err) => { delete packs[sound]; throw err; });
+  }
+  async function fetchPack(sound) {
+    await new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = new URL(`../samples/${sound}.js`, base);
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('the recordings did not download'));
+      document.head.append(script);
+      script.remove();
+    });
+    const { rate, index, mono, stereo } = self.EvenlineSamples[sound];
+    delete self.EvenlineSamples[sound];
+    const decode = async (text) => {
+      const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+      const buffer = await new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes.buffer);
+      return Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+    };
+    const pack = { rate, index, mono: await decode(mono), stereo: await decode(stereo) };
+    if (worker) worker.postMessage(['load', sound, pack]); else synth.load(sound, pack);
   }
 
   // ---------- K-weighted level every few seconds, for the chart ----------
@@ -81,6 +111,7 @@
   };
 
   async function renderNow(sound, seed, k) {
+    await loadRecordings(sound);
     const { dry, wet, n, L, events } = await synthesise(sound, seed, k);
     const ctx = new OfflineAudioContext(2, n, SR);
     const play = ({ l, r }) => {

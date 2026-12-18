@@ -72,7 +72,7 @@
 
     const engine = {
       status: 'preparing', // preparing | ready | starting | playing | paused | interrupted | finished | failed
-      changingTo: null, error: '', history: [], marks: [],
+      changingTo: null, error: '', notice: '', history: [], marks: [],
       stats: { underruns: 0, lowestQueue: Infinity, sections: 0, offGrid: 0 },
     };
     let ctx = null, T0 = 0, nodes = null, deck = null, busy = false;
@@ -284,6 +284,7 @@
     engine.setSound = async function (sound, label) {
       settings.sound = sound;
       const token = ++changeToken;
+      engine.notice = '';
       if (!live()) { if (engine.status !== 'starting') engine.prepare(); else prepare(sound); return; }
       engine.changingTo = sound === deck.sound ? null : sound;
       onChange();
@@ -299,7 +300,14 @@
         mark('sound', label);
         onChange();
         pump();
-      } catch (err) { if (token === changeToken) { engine.changingTo = null; fail(err); } }
+      } catch (err) { // keep playing what we have
+        if (token !== changeToken || !deck) return;
+        console.error(err);
+        engine.changingTo = null;
+        settings.sound = deck.sound;
+        engine.notice = `Could not change sound: ${err.message}`;
+        onChange();
+      }
     };
     function startDeckAt(sound, seed, first) {
       const cut = engine.elapsed(); // the old sound's future no longer belongs on the chart

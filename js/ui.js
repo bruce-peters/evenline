@@ -44,6 +44,7 @@
     }
     if (engine.changingTo) return `Changing to ${SOUND_NAMES[engine.changingTo]}`;
     if (engine.isFinishing()) return 'Fading out';
+    if (engine.notice) return engine.notice;
     if (settings.pulse !== 'off' && engine.elapsed() < 30 && !engine.marks.length) return 'Playing. The pulse is easing in';
     return 'Playing';
   }
@@ -62,6 +63,7 @@
     const left = settings.timer && started ? Math.ceil(Math.max(0, engine.duration() - t) / 60) : null;
     put($('minutes'), String(left ?? (settings.timer && !started ? settings.timer : Math.floor(t / 60))));
     put($('unit'), left === null ? 'min' : 'min left');
+    if (!engine.changingTo) for (const r of radios('sound')) r.checked = r.value === settings.sound;
     put($('pulse-note'), PULSE_NOTES[settings.pulse]);
     put($('timer-note'), settings.timer ? `Fades out after ${settings.timer} minutes.` : 'Plays until you stop it.');
 

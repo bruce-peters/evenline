@@ -122,8 +122,8 @@
       const jump = salience(channels(mix), T0 + 6 * SR, T0 + total);
       report(`10. ${sound}: biggest sudden jump`, jump <= 9, f(jump, 1) + ' dB', 'at most 9 dB');
 
-      const stray = parts.flatMap((p) => p.events).filter(([, at, strum]) => at % PU !== 0 || strum > 216);
-      report(`12. ${sound}: note onsets on the pulse grid`, stray.length === 0, `${stray.length} stray of ${parts.reduce((a, p) => a + p.events.length, 0)}`, '0');
+      const stray = parts.flatMap((p) => p.events).filter(([, at, strum]) => at % PU !== 0 || strum < 0 || strum > 480);
+      report(`12. ${sound}: note onsets within 10 ms of the pulse grid`, stray.length === 0, `${stray.length} stray of ${parts.reduce((a, p) => a + p.events.length, 0)}`, '0');
 
       const p = power(x); let sum = 0, band = 0;
       p.forEach((v, i) => { const hz = i * SR / 8192; sum += v; if (hz >= 200 && hz <= 1000) band += v; });

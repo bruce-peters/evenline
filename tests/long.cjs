@@ -3,6 +3,7 @@
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const COUNT = Number(process.argv[2]) || 24;
 const synthFactory = require('../js/synth.js');
+const loadPack = require('./load-pack.cjs');
 
 if (isMainThread) {
   const jobs = Object.keys(synthFactory().SOUNDS).flatMap((sound) => [1, 22, 333].map((seed) => ({ sound, seed, COUNT })));
@@ -18,11 +19,12 @@ if (isMainThread) {
   }))).then(() => { console.log(failed ? `${failed} failed` : 'All passed'); process.exit(failed ? 1 : 0); });
 } else {
   const S = synthFactory(), { sound, seed, COUNT } = workerData;
+  if (S.SOUNDS[sound].recorded) S.load(sound, loadPack(sound)); // needs ffmpeg on the PATH
   let bad = 0, stray = 0, last = null; const levels = [];
   let carry = null;
   for (let k = 0; k < COUNT; k++) {
     const { dry, n, L, events } = S.render(sound, seed, k);
-    stray += events.filter(([, at, strum]) => at % S.PU || strum > 216).length;
+    stray += events.filter(([, at, strum]) => at % S.PU || strum < 0 || strum > 480).length;
     let e = 0;
     for (const c of ['l', 'r']) {
       const d = dry[c];
